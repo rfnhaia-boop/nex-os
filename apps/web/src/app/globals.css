@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  
+  --color-nex-orange: #FF6A00;
+  --color-nex-black: #0A0A0A;
+  --color-nex-deep: #050505;
+  --color-nex-gray: #1A1A1A;
+  --color-nex-white: #FFFFFF;
+}
+
+@layer base {
+  :root {
+    --background: #050505;
+    --foreground: #FFFFFF;
+  }
+}
+
+/* Utilitários personalizados (Liquid Glass e Estética Premium) */
+@layer utilities {
+  .liquid-glass {
+    @apply bg-black/30 backdrop-blur-[40px] backdrop-saturate-[150%] border border-white/[0.08] shadow-[0_8px_32px_0_rgba(0,0,0,0.5)];
+  }
+  
+  .liquid-glass-hover {
+    @apply hover:bg-black/50 hover:border-white/[0.15] hover:-translate-y-1 hover:shadow-[0_15px_40px_rgba(255,106,0,0.15)] transition-all duration-500 ease-out;
+  }
+
+  .text-gradient-orange {
+    @apply bg-gradient-to-r from-nex-orange to-amber-500 bg-clip-text text-transparent;
+  }
+
+  .glow-orange {
+    @apply shadow-[0_0_50px_rgba(255,106,0,0.4)];
+  }
+  
+  .glow-orange-text {
+    text-shadow: 0 0 30px rgba(255, 106, 0, 0.6);
+  }
+}
