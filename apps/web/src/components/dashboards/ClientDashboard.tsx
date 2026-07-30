@@ -1,12 +1,18 @@
 'use client';
 
 import { useProjectStore } from '@/store/projectStore';
-import { useAuthStore } from '@/store/authStore';
 import { motion } from 'framer-motion';
 import { TrendingUp, MousePointerClick, Zap, Globe, MessageCircle } from 'lucide-react';
+import Link from 'next/link';
+import type { JourneyStage } from '@prisma/client';
+import { JourneyMap } from '@/components/layout/JourneyMap';
 
-export function ClientDashboard() {
-  const { user } = useAuthStore();
+interface ClientDashboardProps {
+  user: { name: string; companyName?: string };
+  currentStage: JourneyStage;
+}
+
+export function ClientDashboard({ user, currentStage }: ClientDashboardProps) {
   const { digitalScore, siteMetrics } = useProjectStore();
 
   const container = {
@@ -19,12 +25,17 @@ export function ClientDashboard() {
 
   const item = {
     hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 100, damping: 20 } }
+    show: { opacity: 1, y: 0, transition: { type: 'spring' as const, stiffness: 100, damping: 20 } }
   };
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-8 pb-20">
-      
+
+      {/* Jornada do projeto — só existe aqui, na visão do cliente */}
+      <motion.div variants={item}>
+        <JourneyMap currentStage={currentStage} />
+      </motion.div>
+
       {/* Cabeçalho */}
       <motion.div variants={item} className="flex justify-between items-end">
         <div>
@@ -104,10 +115,13 @@ export function ClientDashboard() {
 
       {/* Solicitar Alteração */}
       <motion.div variants={item} className="mt-12 flex justify-center">
-        <button className="flex items-center gap-3 bg-gradient-to-r from-nex-orange to-amber-600 hover:from-amber-500 hover:to-amber-500 text-black font-bold text-lg px-8 py-4 rounded-full shadow-[0_0_40px_rgba(255,106,0,0.4)] hover:shadow-[0_0_60px_rgba(255,106,0,0.6)] transition-all duration-300 hover:scale-105 active:scale-95">
+        <Link
+          href="/requests"
+          className="flex items-center gap-3 bg-gradient-to-r from-nex-orange to-amber-600 hover:from-amber-500 hover:to-amber-500 text-black font-bold text-lg px-8 py-4 rounded-full shadow-[0_0_40px_rgba(255,106,0,0.4)] hover:shadow-[0_0_60px_rgba(255,106,0,0.6)] transition-all duration-300 hover:scale-105 active:scale-95"
+        >
           <MessageCircle />
           Solicitar Alteração
-        </button>
+        </Link>
       </motion.div>
 
     </motion.div>

@@ -1,47 +1,46 @@
 'use client';
 
-import { JOURNEY_STAGES, useProjectStore } from '@/store/projectStore';
 import { motion } from 'framer-motion';
+import type { JourneyStage } from '@prisma/client';
+import { JOURNEY_STAGE_ORDER, JOURNEY_STAGE_LABEL } from '@/lib/journey/stages';
 
-export function JourneyMap() {
-  const currentStage = useProjectStore((state) => state.currentStage);
-  const currentIndex = JOURNEY_STAGES.indexOf(currentStage);
+export function JourneyMap({ currentStage }: { currentStage: JourneyStage }) {
+  const currentIndex = JOURNEY_STAGE_ORDER.indexOf(currentStage);
 
   return (
-    <div className="w-full liquid-glass border-b border-white/10 px-8 py-6 sticky top-0 z-40">
-      <div className="max-w-6xl mx-auto flex items-center justify-between relative">
+    <div className="w-full px-8 py-8 relative z-40">
+      <div className="max-w-7xl mx-auto flex items-center justify-between relative">
         {/* Linha de fundo */}
-        <div className="absolute left-0 right-0 top-1/2 h-[2px] bg-white/5 -translate-y-1/2 z-0" />
-        
+        <div className="absolute left-0 right-0 top-1/2 h-[1px] bg-white/10 -translate-y-1/2 z-0" />
+
         {/* Linha de progresso animada */}
-        <motion.div 
-          className="absolute left-0 top-1/2 h-[2px] bg-nex-orange -translate-y-1/2 z-0 glow-orange"
+        <motion.div
+          className="absolute left-0 top-1/2 h-[2px] bg-[#FF6A00] -translate-y-1/2 z-0 drop-shadow-[0_0_10px_#FF6A00]"
           initial={{ width: '0%' }}
-          animate={{ width: `${(currentIndex / (JOURNEY_STAGES.length - 1)) * 100}%` }}
+          animate={{ width: `${(currentIndex / (JOURNEY_STAGE_ORDER.length - 1)) * 100}%` }}
           transition={{ duration: 1, ease: 'easeInOut' }}
         />
 
-        {JOURNEY_STAGES.map((stage, index) => {
+        {JOURNEY_STAGE_ORDER.map((stage, index) => {
           const isCompleted = index < currentIndex;
           const isCurrent = index === currentIndex;
-          
+
           return (
-            <div key={stage} className="relative z-10 flex flex-col items-center gap-3">
-              <motion.div 
+            <div key={stage} className="relative z-10 flex flex-col items-center gap-4">
+              <motion.div
                 initial={false}
                 animate={{
-                  backgroundColor: isCompleted || isCurrent ? '#FF6A00' : '#1A1A1A',
-                  borderColor: isCurrent ? '#FFFFFF' : 'transparent',
-                  scale: isCurrent ? 1.2 : 1,
+                  backgroundColor: isCompleted || isCurrent ? '#FF6A00' : '#000000',
+                  borderColor: isCurrent ? '#FFFFFF' : (isCompleted ? '#FF6A00' : 'rgba(255,255,255,0.2)'),
+                  scale: isCurrent ? 1.4 : 1,
+                  boxShadow: isCurrent ? '0 0 20px rgba(255,106,0,0.8)' : (isCompleted ? '0 0 10px rgba(255,106,0,0.3)' : 'none'),
                 }}
-                className={`w-4 h-4 rounded-full border-2 transition-colors duration-500 ${
-                  isCurrent ? 'glow-orange' : ''
-                }`}
+                className="w-4 h-4 rounded-full border-2 transition-all duration-500"
               />
-              <span className={`text-sm font-semibold tracking-wider uppercase transition-colors duration-500 ${
-                isCurrent ? 'text-white' : (isCompleted ? 'text-white/60' : 'text-white/30')
+              <span className={`text-[11px] font-black tracking-[0.2em] uppercase transition-colors duration-500 ${
+                isCurrent ? 'text-white drop-shadow-[0_0_5px_rgba(255,255,255,0.5)]' : (isCompleted ? 'text-white/60' : 'text-white/20')
               }`}>
-                {stage}
+                {JOURNEY_STAGE_LABEL[stage]}
               </span>
             </div>
           );

@@ -1,0 +1,650 @@
+// NEX Core — schema Prisma
+// Ver plano em C:\Users\rafael\.claude\plans\abstract-wobbling-island.md (Revisão 7)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ── Auth / usuários ─────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  TEAM
+  CLIENT
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         UserRole
+  isActive     Boolean   @default(true)
+  companyId    String?
+  company      Company?  @relation(fields: [companyId], references: [id])
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  ownedLeads             Lead[]              @relation("LeadOwner")
+  leadActivities         LeadActivity[]
+  auditLogs              AuditLog[]
+  generatedAnalyses      StrategicAnalysis[] @relation("AnalysisGeneratedBy")
+  approvedAnalyses       StrategicAnalysis[] @relation("AnalysisApprovedBy")
+  assignedBlueprintItems BlueprintItem[]
+  approvedSiteReviews    SiteReview[]
+  createdGoals           Goal[]
+  createdRequests        Request[]           @relation("RequestCreatedBy")
+  respondedRequests      Request[]           @relation("RequestRespondedBy")
+  createdApiKeys         CompanyApiKey[]
+
+  @@index([companyId])
+}
+
+// ── Catálogo comercial ──────────────────────────────────────────
+
+model Package {
+  id            String          @id @default(cuid())
+  name          String          @unique
+  description   String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  modules       PackageModule[]
+  subscriptions Subscription[]
+}
+
+model Module {
+  id          String          @id @default(cuid())
+  key         String          @unique
+  name        String
+  description String?
+  packages    PackageModule[]
+  requests    Request[]
+}
+
+model PackageModule {
+  packageId String
+  moduleId  String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  module    Module  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, moduleId])
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAUSED
+  TRIAL
+}
+
+model Subscription {
+  id          String             @id @default(cuid())
+  companyId   String
+  company     Company            @relation(fields: [companyId], references: [id])
+  packageId   String
+  package     Package            @relation(fields: [packageId], references: [id])
+  status      SubscriptionStatus
+  startedAt   DateTime           @default(now())
+  expiresAt   DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([companyId, status])
+}
+
+// ── Empresa (cliente já convertido) ─────────────────────────────
+
+enum JourneyStage {
+  IMPLANTACAO
+  SITE
+  GOOGLE
+  CONTEUDO
+  PERFORMANCE
+  EVOLUCAO
+}
+
+model Company {
+  id           String       @id @default(cuid())
+  name         String
+  cnpj         String?
+  segmento     String?
+  healthScore  Int?
+  currentStage JourneyStage @default(IMPLANTACAO)
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  users         User[]
+  subscriptions Subscription[]
+  sourceLead    Lead?
+  blueprints    Blueprint[]
+  goals         Goal[]
+  sites         Site[]
+  auditLogs     AuditLog[]
+  requests      Request[]
+  apiKeys       CompanyApiKey[]
+}
+
+// ── Ponte com o Client Core (chave de API por empresa) ───────────
+
+model CompanyApiKey {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id])
+  publicKey   String    @unique
+  secretHash  String
+  label       String?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@index([companyId])
+}
+
+// ── Solicitações do cliente ──────────────────────────────────────
+
+enum RequestStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum RequestCategory {
+  OPERATIONAL
+  CONTENT
+  CORRECTION
+  MODULE_ACTIVATION
+  CORE_IMPROVEMENT
+  CUSTOM_DEVELOPMENT
+  QUESTION
+  INCIDENT
+}
+
+enum EvolutionQueueStatus {
+  ALREADY_EXISTS
+  ROADMAP
+  CUSTOM_PROPOSAL
+  NEEDS_MEETING
+  REJECTED
+  APPROVED
+  IN_DEVELOPMENT
+  DELIVERED
+}
+
+model Request {
+  id            String          @id @default(cuid())
+  companyId     String
+  company       Company         @relation(fields: [companyId], references: [id])
+  title         String
+  description   String
+  status        RequestStatus   @default(OPEN)
+  category      RequestCategory @default(OPERATIONAL)
+  createdById   String
+  createdBy     User            @relation("RequestCreatedBy", fields: [createdById], references: [id])
+  response      String?
+  respondedById String?
+  respondedBy   User?           @relation("RequestRespondedBy", fields: [respondedById], references: [id])
+  respondedAt   DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  // Campos preenchidos só quando category indica mudança estrutural do sistema
+  problemReported      String?
+  objective            String?
+  currentBehavior      String?
+  desiredBehavior      String?
+  context              String?
+  expectedBenefit      String?
+  businessImpact       String?
+  urgency              BlueprintPriority?
+  attachmentRefs       String[]
+  aiSummary            String?
+  evolutionQueueStatus EvolutionQueueStatus?
+  modules              Module[]
+
+  @@index([companyId, status])
+  @@index([category])
+}
+
+// ── Comercial: Lead ──────────────────────────────────────────────
+
+enum LeadSource {
+  MANUAL
+  INSTAGRAM
+  GOOGLE
+  LINKEDIN
+  REFERRAL
+  WEBSITE
+  EVENT
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  ANALYSIS_GENERATED
+  SENT_TO_PROSPECT
+  CONTACTED
+  PURCHASED
+  NOT_PURCHASED
+}
+
+enum ConsentStatus {
+  UNKNOWN
+  GRANTED
+  DECLINED
+}
+
+model Lead {
+  id                   String        @id @default(cuid())
+  companyName          String
+  contactName          String
+  contactEmail         String?
+  contactPhone         String?
+  segment              String?
+  knownInstagramUrl    String?
+  knownSiteUrl         String?
+  knownGoogleBusinessUrl String?
+  source               LeadSource    @default(MANUAL)
+  ownerId              String?
+  owner                User?         @relation("LeadOwner", fields: [ownerId], references: [id])
+  status               LeadStatus    @default(NEW)
+  lostReason           String?
+  nextFollowUpAt       DateTime?
+  contactConsentStatus ConsentStatus @default(UNKNOWN)
+  convertedCompanyId   String?       @unique
+  convertedCompany     Company?      @relation(fields: [convertedCompanyId], references: [id])
+  convertedAt          DateTime?
+  deletedAt            DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  activities LeadActivity[]
+  analyses   StrategicAnalysis[]
+  jobs       AnalysisJob[]
+  blueprint  Blueprint?
+
+  @@index([status])
+  @@index([ownerId])
+}
+
+enum LeadActivityType {
+  STATUS_CHANGE
+  NOTE
+  FOLLOW_UP_SCHEDULED
+  CONTACT_ATTEMPT
+}
+
+model LeadActivity {
+  id             String           @id @default(cuid())
+  leadId         String
+  lead           Lead             @relation(fields: [leadId], references: [id])
+  type           LeadActivityType
+  note           String?
+  previousStatus LeadStatus?
+  newStatus      LeadStatus?
+  createdById    String
+  createdBy      User             @relation(fields: [createdById], references: [id])
+  createdAt      DateTime         @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+// ── Auditoria técnica (separada da timeline comercial) ──────────
+
+enum AuditOrigin {
+  TEAM
+  CLIENT
+  SYSTEM
+  AI
+}
+
+model AuditLog {
+  id          String      @id @default(cuid())
+  actorUserId String
+  actor       User        @relation(fields: [actorUserId], references: [id])
+  companyId   String?
+  company     Company?    @relation(fields: [companyId], references: [id])
+  origin      AuditOrigin @default(TEAM)
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime    @default(now())
+
+  @@index([entityType, entityId])
+  @@index([companyId, createdAt])
+}
+
+// ── Análise Estratégica ───────────────────────────────────────────
+
+enum AnalysisJobStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+model AnalysisJob {
+  id           String            @id @default(cuid())
+  leadId       String
+  lead         Lead              @relation(fields: [leadId], references: [id])
+  status       AnalysisJobStatus @default(PENDING)
+  attempts     Int               @default(0)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  errorMessage String?
+  createdAt    DateTime          @default(now())
+
+  analysis StrategicAnalysis?
+
+  @@index([leadId, status])
+}
+
+enum AnalysisStatus {
+  DRAFT
+  GENERATING
+  READY_FOR_REVIEW
+  APPROVED
+  SHARED
+  FAILED
+  ARCHIVED
+}
+
+model StrategicAnalysis {
+  id                String         @id @default(cuid())
+  leadId            String
+  lead              Lead           @relation(fields: [leadId], references: [id])
+  jobId             String?        @unique
+  job               AnalysisJob?   @relation(fields: [jobId], references: [id])
+  version           Int
+  status            AnalysisStatus @default(DRAFT)
+  inputData         Json
+  promptSnapshot    String
+  promptVersion     String
+  schemaVersion     String
+  modelName         String
+  rawResponse       String?
+  structuredContent Json?
+  internalContent   Json?
+  prospectContent   Json?
+  generatedById     String?
+  generatedBy       User?          @relation("AnalysisGeneratedBy", fields: [generatedById], references: [id])
+  approvedById      String?
+  approvedBy        User?          @relation("AnalysisApprovedBy", fields: [approvedById], references: [id])
+  generatedAt       DateTime?
+  approvedAt        DateTime?
+  sharedAt          DateTime?
+  errorMessage      String?
+  deletedAt         DateTime?
+  createdAt         DateTime       @default(now())
+
+  sources    AnalysisSource[]
+  shares     ReportShare[]
+  blueprints Blueprint[]
+
+  @@unique([leadId, version])
+}
+
+enum AnalysisSourceType {
+  GOOGLE
+  INSTAGRAM
+  SITE
+  OTHER
+}
+
+model AnalysisSource {
+  id          String             @id @default(cuid())
+  analysisId  String
+  analysis    StrategicAnalysis  @relation(fields: [analysisId], references: [id])
+  sourceUrl   String
+  sourceType  AnalysisSourceType
+  collectedAt DateTime           @default(now())
+}
+
+model ReportShare {
+  id         String            @id @default(cuid())
+  analysisId String
+  analysis   StrategicAnalysis @relation(fields: [analysisId], references: [id])
+  tokenHash  String            @unique
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  viewCount  Int               @default(0)
+  createdAt  DateTime          @default(now())
+}
+
+// ── Blueprint (plano de ação) ────────────────────────────────────
+
+enum BlueprintStatus {
+  DRAFT
+  APPROVED
+  ACTIVE
+}
+
+model Blueprint {
+  id         String            @id @default(cuid())
+  leadId     String            @unique
+  lead       Lead              @relation(fields: [leadId], references: [id])
+  analysisId String
+  analysis   StrategicAnalysis @relation(fields: [analysisId], references: [id])
+  version    Int               @default(1)
+  companyId  String?
+  company    Company?          @relation(fields: [companyId], references: [id])
+  status     BlueprintStatus   @default(DRAFT)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @default(now()) @updatedAt
+
+  items BlueprintItem[]
+
+  @@index([companyId])
+}
+
+enum BlueprintPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum BlueprintItemStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+model BlueprintItem {
+  id              String              @id @default(cuid())
+  blueprintId     String
+  blueprint       Blueprint           @relation(fields: [blueprintId], references: [id], onDelete: Cascade)
+  criterion       String
+  problem         String
+  evidence        String?
+  recommendation  String
+  priority        BlueprintPriority
+  estimatedImpact String?
+  status          BlueprintItemStatus @default(PENDING)
+  assignedToId    String?
+  assignedTo      User?               @relation(fields: [assignedToId], references: [id])
+  moduleKey       String?
+  goalId          String?
+  goal            Goal?               @relation(fields: [goalId], references: [id])
+  order           Int                 @default(0)
+
+  @@index([blueprintId])
+}
+
+// ── Goals (objetivos mensuráveis) ────────────────────────────────
+
+enum GoalCategory {
+  SEO
+  CONVERSION
+  AUTHORITY
+  GOOGLE
+  CONTENT
+  OTHER
+}
+
+enum GoalStatus {
+  ACTIVE
+  ACHIEVED
+  ARCHIVED
+}
+
+model Goal {
+  id                String       @id @default(cuid())
+  companyId         String
+  company           Company      @relation(fields: [companyId], references: [id])
+  title             String
+  category          GoalCategory
+  status            GoalStatus   @default(ACTIVE)
+  targetDescription String?
+  createdById       String
+  createdBy         User         @relation(fields: [createdById], references: [id])
+  createdAt         DateTime     @default(now())
+
+  blueprintItems BlueprintItem[]
+  progress       GoalProgress[]
+
+  @@index([companyId, status])
+}
+
+model GoalProgress {
+  id            String     @id @default(cuid())
+  goalId        String
+  goal          Goal       @relation(fields: [goalId], references: [id])
+  reviewId      String
+  review        SiteReview @relation(fields: [reviewId], references: [id])
+  progressNote  String
+  measuredValue Float?
+  createdAt     DateTime   @default(now())
+}
+
+// ── Inteligência do Site (fundação — Fase 3) ─────────────────────
+
+enum SiteStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Site {
+  id                 String     @id @default(cuid())
+  companyId          String
+  company            Company    @relation(fields: [companyId], references: [id])
+  name               String
+  domain             String     @unique
+  status             SiteStatus @default(ACTIVE)
+  publicTrackingKey  String     @unique
+  trackingSecretHash String
+  timezone           String     @default("America/Sao_Paulo")
+  deletedAt          DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  events    SiteEvent[]
+  metrics   SiteMetricDaily[]
+  snapshots SiteHealthSnapshot[]
+  alerts    SiteAlert[]
+  reviews   SiteReview[]
+}
+
+model SiteEvent {
+  id                 String   @id @default(cuid())
+  siteId             String
+  site               Site     @relation(fields: [siteId], references: [id])
+  eventName          String
+  sessionId          String?
+  anonymousVisitorId String?
+  pageUrl            String
+  referrer           String?
+  metadata           Json?
+  occurredAt         DateTime
+  receivedAt         DateTime @default(now())
+
+  @@index([siteId, occurredAt])
+}
+
+model SiteMetricDaily {
+  id                    String   @id @default(cuid())
+  siteId                String
+  site                  Site     @relation(fields: [siteId], references: [id])
+  date                  DateTime @db.Date
+  visitors              Int      @default(0)
+  sessions              Int      @default(0)
+  pageViews             Int      @default(0)
+  conversions           Int      @default(0)
+  formSubmissions       Int      @default(0)
+  averageEngagementTime Int?
+  bounceRate            Float?
+
+  @@unique([siteId, date])
+}
+
+model SiteHealthSnapshot {
+  id                 String   @id @default(cuid())
+  siteId             String
+  site               Site     @relation(fields: [siteId], references: [id])
+  capturedAt         DateTime @default(now())
+  performanceScore   Int?
+  accessibilityScore Int?
+  seoScore           Int?
+  bestPracticesScore Int?
+  lcp                Float?
+  inp                Float?
+  cls                Float?
+  uptimeStatus       String?
+
+  @@index([siteId, capturedAt])
+}
+
+model SiteAlert {
+  id         String    @id @default(cuid())
+  siteId     String
+  site       Site      @relation(fields: [siteId], references: [id])
+  type       String
+  severity   String
+  message    String
+  detectedAt DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([siteId, resolvedAt])
+}
+
+enum SiteReviewStatus {
+  DRAFT
+  GENERATING
+  READY_FOR_REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+model SiteReview {
+  id              String           @id @default(cuid())
+  siteId          String
+  site            Site             @relation(fields: [siteId], references: [id])
+  periodStart     DateTime
+  periodEnd       DateTime
+  status          SiteReviewStatus @default(DRAFT)
+  aiDraft         Json?
+  internalContent Json?
+  clientContent   Json?
+  approvedById    String?
+  approvedBy      User?            @relation(fields: [approvedById], references: [id])
+  publishedAt     DateTime?
+  createdAt       DateTime         @default(now())
+
+  goalProgress GoalProgress[]
+
+  @@index([siteId, periodStart])
+}

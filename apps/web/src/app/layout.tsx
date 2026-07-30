@@ -13,8 +13,6 @@ export const metadata: Metadata = {
   description: "Sistema Operacional da Presença Digital",
 };
 
-import { MainLayout } from "@/components/layout/MainLayout";
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -26,9 +24,7 @@ export default function RootLayout({
       className={`${inter.variable} h-full antialiased dark`}
     >
       <body className="min-h-full flex flex-col bg-[#050505] text-white font-sans selection:bg-nex-orange/30">
-        <MainLayout>
-          {children}
-        </MainLayout>
+        {children}
       </body>
     </html>
   );
