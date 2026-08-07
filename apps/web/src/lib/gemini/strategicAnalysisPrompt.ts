@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { Type } from '@google/genai';
 
-export const PROMPT_VERSION = 'v3';
+export const PROMPT_VERSION = 'v4';
 export const SCHEMA_VERSION = 'v1';
 
 export const ANALYSIS_CRITERIA = [
@@ -45,6 +45,7 @@ export function buildResearchPrompt(lead: LeadInput) {
 
 Pesquise informações públicas reais sobre a presença digital da empresa "${lead.companyName}"${lead.segment ? ` (segmento: ${lead.segment})` : ''}, contato principal "${lead.contactName}".
 ${buildKnownChannelsBlock(lead)}
+${lead.knownSiteUrl ? '' : `REGRA ESPECÍFICA SOBRE SITE, a mais violada até hoje: o time NÃO confirmou nenhum site pra essa empresa (não tem "Site" na lista de canais conhecidos acima). Isso significa que você NUNCA PODE "adivinhar" um domínio a partir do padrão do nome da empresa (ex: nunca monte "nomedaempresa.com.br" só porque parece plausível) — um domínio só existe pra você se ele aparecer literalmente como URL num resultado de busca real que a ferramenta trouxe. Se a busca não trouxer nenhuma URL de site com essa evidência, a resposta correta é "nenhum site oficial encontrado" — isso é um resultado válido e comum, não uma falha sua.\n`}
 IMPORTANTE sobre o nome: o nome informado pode ser aproximado, informal ou incluir qualificadores que não fazem parte do nome fantasia real (ex: "Premium", "Alto Padrão", plural/singular). Antes de concluir que não existe presença digital, tente 2-3 variações do nome usando a ferramenta de busca de verdade — remova qualificadores, teste singular e plural. Mas isso NUNCA justifica inventar dado.
 
 REGRA ANTI-INVENÇÃO, a mais importante deste prompt: cada fato específico que você reportar (endereço, nota/avaliação, número de seguidores, @ de usuário, URL, telefone, nome de produto) só pode vir de um resultado de busca que você realmente obteve — nunca de suposição, padrão típico do setor, ou "provavelmente é assim". Se depois de tentar variações do nome você não tiver 100% de certeza que a empresa encontrada é a mesma que está sendo pesquisada, diga isso explicitamente ("encontrei uma empresa de nome parecido, mas não confirmei que é a mesma") em vez de apresentar como fato. Prefira sempre dizer "não encontrado com confiança" a arriscar um dado errado — informação errada é pior que informação faltando.
@@ -63,13 +64,22 @@ ${ANALYSIS_CRITERIA.map((c) => `- ${c}`).join('\n')}
 Se, mesmo tentando variações do nome e essas fontes, não encontrar informação pública suficiente sobre algum ponto, diga isso explicitamente em vez de inventar. Seja objetivo e factual — isso vai virar insumo para uma análise estruturada depois.`;
 }
 
-export function buildStructuringPrompt(lead: LeadInput, researchText: string) {
+export function buildStructuringPrompt(lead: LeadInput, researchText: string, verifiedSourceUrls: string[]) {
+  const sourcesList = verifiedSourceUrls.length > 0
+    ? verifiedSourceUrls.map((u) => `- ${u}`).join('\n')
+    : '(nenhuma — essa pesquisa não retornou nenhuma fonte real verificável)';
+
   return `Com base na pesquisa abaixo sobre a empresa "${lead.companyName}", monte a Análise Estratégica NEX estruturada.
 
 PESQUISA:
 """
 ${researchText}
 """
+
+FONTES REALMENTE VERIFICADAS NESTA PESQUISA (URLs que vieram de busca de verdade ou de checagem direta — os blocos "[DADOS REAIS ...]" no texto acima também contam como verificados mesmo sem aparecer aqui como URL):
+${sourcesList}
+
+REGRA DE OURO, mais importante que qualquer outra abaixo: qualquer afirmação específica sobre Site, Google (endereço/telefone/nota/avaliações) ou Autoridade que NÃO esteja apoiada por uma das fontes verificadas acima (ou por um bloco "[DADOS REAIS ...]") é uma afirmação NÃO CONFIRMADA. Nesse caso: o score desse critério não pode passar de 40, o diagnosis deve dizer explicitamente "não confirmado por fonte real" ou equivalente, e a evidence deve ser exatamente o que a pesquisa trouxe sem completar detalhes que não estavam lá (ex: se a pesquisa só diz "possível site encontrado" sem confirmar, não invente endereço/telefone pra acompanhar). Prefira sempre um score baixo e honesto a um score alto que você não pode sustentar com uma fonte real.
 
 Para cada um dos 10 critérios (${ANALYSIS_CRITERIA.join(', ')}), avalie com base SOMENTE no que a pesquisa trouxe (se a pesquisa não tem dado sobre um critério, diagnosis deve dizer isso claramente e score deve refletir a falta de presença/informação, não uma nota inventada otimista).
 

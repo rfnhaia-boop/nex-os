@@ -11,6 +11,7 @@ import {
 } from '@/lib/gemini/strategicAnalysisPrompt';
 import { writeAuditLog } from '@/lib/audit/log';
 import { fetchInstagramProfile, formatInstagramProfileForPrompt } from './instagramScraper';
+import { checkSiteExists, formatSiteCheckForPrompt } from './siteChecker';
 import type { AnalysisSourceType, Prisma } from '@prisma/client';
 
 interface GroundingSource {
@@ -69,15 +70,27 @@ async function researchProspect(lead: AnalysisLeadInput) {
     }
   }
 
+  // Mesma lógica pro site: a IA não pode confirmar sozinha que um domínio existe —
+  // checagem HTTP direta é o único jeito confiável (evita o domínio "adivinhado"
+  // a partir do nome da empresa, que já causou alucinação real em produção).
+  if (lead.knownSiteUrl) {
+    const siteCheck = await checkSiteExists(lead.knownSiteUrl);
+    text = `${text}\n\n${formatSiteCheckForPrompt(siteCheck)}`;
+    if (siteCheck.reachable) {
+      sources.push({ sourceUrl: siteCheck.url, sourceType: 'SITE' });
+    }
+  }
+
   return { text, sources, isGrounded };
 }
 
 async function structureAnalysis(
   lead: AnalysisLeadInput,
-  researchText: string
+  researchText: string,
+  verifiedSourceUrls: string[]
 ) {
   const ai = getGeminiClient();
-  const prompt = buildStructuringPrompt(lead, researchText);
+  const prompt = buildStructuringPrompt(lead, researchText, verifiedSourceUrls);
 
   const response = await ai.models.generateContent({
     model: GEMINI_MODEL,
@@ -140,7 +153,11 @@ export async function generateStrategicAnalysis(leadId: string, generatedById: s
 
   try {
     const research = await researchProspect(leadInput);
-    const { prompt, rawText, parsed } = await structureAnalysis(leadInput, research.text);
+    const { prompt, rawText, parsed } = await structureAnalysis(
+      leadInput,
+      research.text,
+      research.sources.map((s) => s.sourceUrl)
+    );
 
     const overallScore = Math.round(
       parsed.criteria.reduce((sum, c) => sum + c.score, 0) / parsed.criteria.length

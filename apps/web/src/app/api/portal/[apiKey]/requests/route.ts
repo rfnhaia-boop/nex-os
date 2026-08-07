@@ -111,3 +111,41 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   return NextResponse.json({ request: created }, { status: 201 });
 }
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ apiKey: string }> }) {
+  const { apiKey } = await params;
+  const auth = await authenticate(apiKey, request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const requestId = request.nextUrl.searchParams.get('requestId');
+  if (!requestId) return NextResponse.json({ error: 'requestId is required' }, { status: 400 });
+
+  let json: unknown;
+  try { json = await request.json(); } catch { return NextResponse.json({ error: 'invalid json' }, { status: 400 }); }
+  const body = json as { title?: unknown; description?: unknown };
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const description = typeof body.description === 'string' ? body.description.trim() : '';
+  if (!title || !description) return NextResponse.json({ error: 'title and description are required' }, { status: 400 });
+
+  const existing = await prisma.request.findFirst({ where: { id: requestId, companyId: auth.companyId!, deletedAt: null } });
+  if (!existing) return NextResponse.json({ error: 'request not found' }, { status: 404 });
+
+  const updated = await prisma.request.update({ where: { id: existing.id }, data: { title, description } });
+  await writeAuditLog({ actorUserId: existing.createdById, companyId: auth.companyId!, origin: 'CLIENT', action: 'UPDATE_REQUEST', entityType: 'Request', entityId: existing.id, metadata: { viaPortalApi: true, fields: ['title', 'description'] } });
+  revalidatePath('/requests');
+  return NextResponse.json({ request: updated });
+}
+
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ apiKey: string }> }) {
+  const { apiKey } = await params;
+  const auth = await authenticate(apiKey, request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  const requestId = request.nextUrl.searchParams.get('requestId');
+  if (!requestId) return NextResponse.json({ error: 'requestId is required' }, { status: 400 });
+  const existing = await prisma.request.findFirst({ where: { id: requestId, companyId: auth.companyId!, deletedAt: null } });
+  if (!existing) return NextResponse.json({ error: 'request not found' }, { status: 404 });
+  await prisma.request.update({ where: { id: existing.id }, data: { deletedAt: new Date() } });
+  await writeAuditLog({ actorUserId: existing.createdById, companyId: auth.companyId!, origin: 'CLIENT', action: 'DELETE_REQUEST', entityType: 'Request', entityId: existing.id, metadata: { viaPortalApi: true } });
+  revalidatePath('/requests');
+  return NextResponse.json({ ok: true });
+}
